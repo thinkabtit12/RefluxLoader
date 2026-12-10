@@ -31,7 +31,7 @@ jobs:
           name: RefluxLoader-Windows
           path: dist/main.exe
 
-build-linux:
+  build-linux:
   runs-on: ubuntu-latest
   steps:
     - name: Checkout code
