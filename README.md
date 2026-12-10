@@ -1,5 +1,5 @@
 RefluxLoader - Mod Manager for Drunken Goddess Reflux
-A lightweight, reliable mod manager for Drunken Goddess Reflux. Designed to make installing mods painless, whether you're on Windows, Linux, a Steam Deck, or using a non-Steam copy.
+ Designed to make installing mods painless, whether you're on Windows, Linux, a Steam Deck, or using a non-Steam copy.
 
 Features
 One-Click UE4SS: Downloads and installs the latest UE4SS automatically.
