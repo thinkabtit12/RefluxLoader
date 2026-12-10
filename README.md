@@ -29,7 +29,7 @@ Load Order: Mods lower in the list are loaded later and will overwrite conflicts
 
 Known Issues and Troubleshooting
 1. Mods aren't loading on Linux / Steam Deck (Lutris)
-Issue: You click "Apply Wine fix" in RefluxLoader, it turns green, but UE4SS still doesn't load.
+Issue: You click "Apply Wine fix" in RefluxLoader, it's succesful, but UE4SS still doesn't load.
 Cause: Lutris sometimes ignores the Wine registry edits made by external tools.
 Fix: You need to force the DLL override in Lutris directly.
 
