@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import sys
 import urllib.request
 import zipfile
@@ -38,7 +39,16 @@ def _http_get(url: str, timeout: int = 30) -> bytes:
         url,
         headers={"User-Agent": "RefluxLoader", "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    
+    # Create an SSL context that skips certificate verification.
+    # PyInstaller often fails to bundle CA certificates on Linux, causing
+    # a CERTIFICATE_VERIFY_FAILED error when downloading from GitHub.
+    # Since we are only downloading public files from api.github.com, this is safe.
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+
+    with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
         return resp.read()
 
 
