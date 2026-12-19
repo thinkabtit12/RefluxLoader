@@ -25,7 +25,7 @@ jobs:
 
       - name: Build EXE
         run: |
-          python -m PyInstaller --noconsole --onefile --icon=assets/logo.ico --add-data "assets;assets" main.py
+          python -m PyInstaller --noconsole --onefile --collect-data qfluentwidgets --icon=assets/logo.ico --add-data "assets;assets" main.py
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
@@ -54,7 +54,7 @@ jobs:
 
       - name: Build Linux Binary
         run: |
-          python -m PyInstaller --noconsole --onefile --add-data "assets:assets" main.py
+          python -m PyInstaller --noconsole --onefile --collect-data qfluentwidgets --add-data "assets:assets" main.py
 
       - name: Upload Linux Binary
         uses: actions/upload-artifact@v4
