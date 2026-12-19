@@ -1,16 +1,4 @@
-"""Linux/Proton helper: make Wine load the UE4SS proxy DLL (dwmapi.dll).
-
-UE4SS is injected by a proxy DLL named dwmapi.dll placed next to the game exe.
-Under Wine/Proton the "builtin" dwmapi wins unless a DLL override says to try
-the native (game-folder) one first. Two ways to set that:
-
-* Steam launch option:   WINEDLLOVERRIDES="dwmapi=n,b" %command%
-* Registry override in the game's Proton prefix (what apply_override does):
-      [Software\\Wine\\DllOverrides]
-      "dwmapi"="native,builtin"
-  This is the same key winecfg's Libraries tab writes, and it persists, so no
-  launch option is needed.
-"""
+"""Linux/Proton helper: make Wine load proxy DLLs (dwmapi for UE4SS, version for Pandemonium)."""
 
 import os
 import re
@@ -18,9 +6,10 @@ import sys
 import time
 from pathlib import Path
 
-LAUNCH_OPTION = 'WINEDLLOVERRIDES="dwmapi=n,b" %command%'  # Steam launch options
-ENV_OVERRIDE = "WINEDLLOVERRIDES=dwmapi=n,b"  # Lutris/Heroic/Bottles/shell env var
-_SECTION = "[Software\\\\Wine\\\\DllOverrides]"  # literally Software\\Wine\\DllOverrides
+OVERRIDE_DLLS = ("dwmapi", "version")
+LAUNCH_OPTION = 'WINEDLLOVERRIDES="dwmapi=n,b;version=n,b" %command%'
+ENV_OVERRIDE = "WINEDLLOVERRIDES=dwmapi=n,b;version=n,b"
+_SECTION = "[Software\\\\Wine\\\\DllOverrides]"
 BACKUP_SUFFIX = ".refluxloader.bak"
 
 
@@ -29,10 +18,6 @@ class ProtonError(RuntimeError):
 
 
 def user_reg(prefix: Path) -> Path:
-    """Path to user.reg for a prefix folder.
-
-    Accepts a plain Wine prefix (Lutris, Bottles, ~/.wine: user.reg directly
-    inside) or a Steam compatdata/<appid> folder (user.reg inside pfx/)."""
     prefix = Path(prefix)
     for candidate in (prefix / "user.reg", prefix / "pfx" / "user.reg"):
         if candidate.exists():
@@ -41,8 +26,6 @@ def user_reg(prefix: Path) -> Path:
 
 
 def wine_running() -> bool:
-    """True if any wineserver is alive (Wine rewrites user.reg when it exits,
-    which would silently undo an edit made while it runs)."""
     if not sys.platform.startswith("linux"):
         return False
     try:
@@ -70,7 +53,6 @@ def _entry_re(dll: str) -> re.Pattern:
 
 
 def override_status(prefix: Path | None, dll: str = "dwmapi") -> str:
-    """'no_prefix' | 'unset' | 'set'"""
     if not prefix:
         return "no_prefix"
     reg = user_reg(prefix)
@@ -88,6 +70,10 @@ def override_status(prefix: Path | None, dll: str = "dwmapi") -> str:
                 value = m.group(1).lower()
                 return "set" if value.startswith("native") else "unset"
     return "unset"
+
+
+def overrides_status(prefix: Path | None) -> dict[str, str]:
+    return {dll: override_status(prefix, dll) for dll in OVERRIDE_DLLS}
 
 
 def apply_override(
@@ -140,3 +126,10 @@ def apply_override(
     tmp.write_bytes("\n".join(lines).encode("utf-8", errors="surrogateescape"))
     os.replace(tmp, reg)
     return f"Set {dll}={value} in the Wine prefix."
+
+
+def apply_all_overrides(prefix: Path) -> str:
+    messages = []
+    for dll in OVERRIDE_DLLS:
+        messages.append(apply_override(prefix, dll))
+    return " ".join(messages)
