@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -51,7 +52,7 @@ class Worker(QThread):
     def run(self):
         try:
             result = self._fn()
-        except Exception as exc:  # shown to the user
+        except Exception as exc:
             self.failed.emit(str(exc) or exc.__class__.__name__)
             return
         self.succeeded.emit(result)
@@ -124,6 +125,8 @@ class ModsPage(QWidget):
         actions = QHBoxLayout()
         self.ue4ss_btn = PushButton(FIF.DOWNLOAD, "Install UE4SS")
         self.ue4ss_btn.clicked.connect(self.handle_ue4ss)
+        self.pandemonium_btn = PushButton(FIF.DOWNLOAD, "Install Pandemonium")
+        self.pandemonium_btn.clicked.connect(self.handle_pandemonium)
         self.clean_btn = PushButton(FIF.CLOSE, "Remove from game")
         self.clean_btn.setToolTip("Remove everything RefluxLoader deployed into the game folder")
         self.clean_btn.clicked.connect(self.clean_game)
@@ -133,6 +136,7 @@ class ModsPage(QWidget):
         self.launch_btn.setFixedHeight(36)
         self.launch_btn.clicked.connect(lambda: self.start_deploy(launch=True))
         actions.addWidget(self.ue4ss_btn)
+        actions.addWidget(self.pandemonium_btn)
         actions.addWidget(self.clean_btn)
         actions.addStretch()
         actions.addWidget(self.deploy_btn)
@@ -174,6 +178,7 @@ class ModsPage(QWidget):
         layout.addWidget(card, 1)
 
         self.update_ue4ss_status()
+        self.update_pandemonium_status()
         self.update_proton_status()
         self.refresh_list()
 
@@ -187,8 +192,6 @@ class ModsPage(QWidget):
         )
 
     def _run(self, fn, on_ok, on_fail) -> bool:
-        # Don't call _run from inside on_ok/on_fail — the previous worker is
-        # still set until _worker_finished runs.
         if self._worker is not None:
             self._notify("warning", "Busy", "Wait for the current task to finish.")
             return False
@@ -216,9 +219,9 @@ class ModsPage(QWidget):
         return item.data(Qt.UserRole) if item else None
 
     def refresh_paths(self):
-        """Call after the game folder changes."""
         self.path_lbl.setText(f"Game folder: {self.manager.game_paths['game_root']}")
         self.update_ue4ss_status()
+        self.update_pandemonium_status()
         self.update_proton_status()
 
     # ---- UE4SS -------------------------------------------------------------
@@ -246,24 +249,50 @@ class ModsPage(QWidget):
         self.update_ue4ss_status()
         self._notify("error", "UE4SS error", message, 10000)
 
+    # ---- Pandemonium -------------------------------------------------------
+    def update_pandemonium_status(self):
+        if self.manager.is_pandemonium_installed():
+            self.pandemonium_btn.setText("Reinstall Pandemonium")
+            self.pandemonium_btn.setToolTip("Pandemonium is already installed. Click to reinstall or update.")
+        else:
+            self.pandemonium_btn.setText("Install Pandemonium")
+            self.pandemonium_btn.setToolTip("Download and install the Pandemonium mod loader.")
+        self.pandemonium_btn.setEnabled(True)
+
+    def handle_pandemonium(self):
+        self.pandemonium_btn.setText("Downloading...")
+        self.pandemonium_btn.setEnabled(False)
+        if not self._run(
+            self.manager.install_pandemonium,
+            self._pandemonium_ok,
+            self._pandemonium_failed,
+        ):
+            self.update_pandemonium_status()
+
+    def _pandemonium_ok(self, name):
+        self.update_pandemonium_status()
+        self.update_proton_status()
+        self._notify("success", "Pandemonium installed", f"{name} is in the game root.")
+
+    def _pandemonium_failed(self, message):
+        self.update_pandemonium_status()
+        self._notify("error", "Pandemonium error", message, 10000)
+
     # ---- Proton ------------------------------------------------------------
     def update_proton_status(self):
         if not IS_LINUX:
             return
         state = self.manager.proton_status()
-        messages = {
-            "set": "Wine: dwmapi override is set. UE4SS mods will load.",
-            "unset": "Wine: dwmapi override NOT set. Click 'Apply Wine fix' so UE4SS can load.",
-            "no_prefix": "Wine: no prefix found yet. Launch the game once so Wine creates "
-                         "one, set the prefix folder in Settings, or use 'Copy launch option'.",
-        }
-        colors = {"set": "#4ade80", "unset": "#fbbf24", "no_prefix": "#fbbf24"}
-        self.proton_lbl.setText(messages.get(state, ""))
+        text = {
+            "set": "Wine: dwmapi + version overrides are set. UE4SS and Pandemonium mods will load.",
+            "unset": "Wine: overrides NOT set. Click 'Apply Wine fix' so mods can load.",
+            "no_prefix": "Wine: no prefix found yet. Launch the game once so Wine creates one, "
+            "set the prefix folder in Settings, or use 'Copy launch option'.",
+        }.get(state, "")
+        self.proton_lbl.setText(text)
         self.proton_lbl.setStyleSheet(
-            f"color: {colors.get(state, '#9ca3af')}; font-size: 12px;"
+            f"color: {'#4ade80' if state == 'set' else '#fbbf24'}; font-size: 12px;"
         )
-        # Enabled unless the fix is already applied. Clicking while no prefix
-        # exists shows a clear error explaining what to do.
         if state == "set":
             self.proton_btn.setText("Wine fix applied")
             self.proton_btn.setEnabled(False)
@@ -295,7 +324,7 @@ class ModsPage(QWidget):
             QApplication.clipboard().setText(proton.ENV_OVERRIDE)
             where = (
                 "Set as an environment variable in whatever launches the game, or in "
-                "a shell: WINEDLLOVERRIDES=dwmapi=n,b <your-launch-command>"
+                "a shell: WINEDLLOVERRIDES=\"dwmapi=n,b;version=n,b\" <launch-command>"
             )
         self._notify("success", "Copied", where, 10000)
 
@@ -394,7 +423,8 @@ class ModsPage(QWidget):
         self._notify(
             "success",
             "Deployed",
-            f"{result.pak_files} pak file(s), {result.lua_mods} Lua mod(s).",
+            f"{result.pak_files} pak file(s), {result.lua_mods} Lua mod(s), "
+            f"{result.pandemonium_mods} Pandemonium mod(s).",
         )
         if result.warnings:
             self._notify("warning", "Heads up", "\n".join(result.warnings[:4]), 12000)
@@ -402,13 +432,13 @@ class ModsPage(QWidget):
             self.launch_game()
 
     def launch_game(self):
-        if IS_LINUX and self.manager.is_ue4ss_installed():
+        if IS_LINUX and (self.manager.is_ue4ss_installed() or self.manager.is_pandemonium_installed()):
             if self.manager.proton_status() != "set":
                 self._notify(
                     "warning",
                     "Wine override missing",
                     "Mods won't load until you click 'Apply Wine fix' or set "
-                    "WINEDLLOVERRIDES=dwmapi=n,b in your launcher.",
+                    "WINEDLLOVERRIDES=\"dwmapi=n,b;version=n,b\" in your launcher.",
                     10000,
                 )
         plan = launcher.resolve_launch(
@@ -426,17 +456,16 @@ class ModsPage(QWidget):
                 self._notify("error", "Launch failed", "Couldn't open Steam. Start the game from Steam.")
         else:
             try:
-                import os
                 env = os.environ.copy()
-                # PyInstaller hijacks these on Linux, causing external apps to crash silently
                 env.pop("LD_LIBRARY_PATH", None)
                 env.pop("LD_PRELOAD", None)
-                
+                env.pop("PYTHONHOME", None)
+                env.pop("PYTHONPATH", None)
                 subprocess.Popen(
-                    plan["args"], 
-                    cwd=plan["cwd"], 
+                    plan["args"],
+                    cwd=plan["cwd"],
                     start_new_session=not IS_WIN,
-                    env=env
+                    env=env,
                 )
             except (OSError, ValueError) as exc:
                 self._notify("error", "Launch failed", f"{plan['args'][0]}: {exc}", 10000)
@@ -449,10 +478,15 @@ class ModsPage(QWidget):
         else:
             self._notify("success", "Cleaned", "Removed everything RefluxLoader deployed.")
 
+    def closeEvent(self, event):
+        if self.is_busy():
+            self._notify("warning", "Busy", "Wait for the current task to finish.", 3000)
+            event.ignore()
+            return
+        super().closeEvent(event)
+
 
 class SettingsPage(QWidget):
-    """Game folder, custom launch command and Wine prefix."""
-
     change_folder_requested = Signal()
 
     def __init__(self, manager, on_change, parent=None):
@@ -467,7 +501,6 @@ class SettingsPage(QWidget):
         layout.setSpacing(10)
         layout.addWidget(TitleLabel("Settings"))
 
-        # ---- game folder --------------------------------------------------
         layout.addWidget(BodyLabel("Game folder"))
         folder_row = QHBoxLayout()
         self.folder_edit = LineEdit()
@@ -486,7 +519,6 @@ class SettingsPage(QWidget):
         folder_hint.setStyleSheet("color: #9ca3af; font-size: 12px;")
         layout.addWidget(folder_hint)
 
-        # ---- launch command ----------------------------------------------
         layout.addSpacing(8)
         layout.addWidget(BodyLabel("Launch command (optional)"))
         self.command_edit = LineEdit()
@@ -503,7 +535,6 @@ class SettingsPage(QWidget):
         hint.setStyleSheet("color: #9ca3af; font-size: 12px;")
         layout.addWidget(hint)
 
-        # ---- wine prefix --------------------------------------------------
         if IS_LINUX:
             layout.addSpacing(8)
             layout.addWidget(BodyLabel("Wine prefix folder (optional, Linux)"))
@@ -540,9 +571,6 @@ class SettingsPage(QWidget):
         layout.addWidget(save, 0, Qt.AlignLeft)
         layout.addStretch()
         self.refresh_detection()
-
-    def refresh_folder(self, path):
-        self.folder_edit.setText(str(path))
 
     def browse_prefix(self):
         folder = QFileDialog.getExistingDirectory(self, "Select Wine prefix folder")
@@ -608,6 +636,7 @@ class MainWindow(FluentWindow):
         has_deployed = bool(
             self.mods_page.manager.deployed.get("pak")
             or self.mods_page.manager.deployed.get("lua")
+            or self.mods_page.manager.deployed.get("pandemonium")
         )
         if has_deployed:
             resp = QMessageBox.question(
